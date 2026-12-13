@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tendency Proof — VALORANT scouting with evidence</title>
+<style>
+  :root{--bg:#0b1220;--panel:#111a2e;--line:#22304d;--text:#e8eefc;--muted:#93a4c4;--accent:#00c2ff;--hot:#ff4655;--good:#2ee6a8;--warn:#ffb020}
+  *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:20px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+  h1{margin:0;font-size:26px}h1 span{color:var(--accent)}
+  .sub{color:var(--muted);font-size:14px}
+  main{display:grid;grid-template-columns:300px 1fr 380px;gap:16px;padding:16px 28px;max-width:1600px;margin:auto}
+  @media(max-width:1100px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:14px 0 6px}
+  select{width:100%;padding:10px;border-radius:8px;background:#0d1628;color:var(--text);border:1px solid var(--line)}
+  .tabs{display:flex;gap:8px;margin-bottom:12px}
+  .tabs button{flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0d1628;color:var(--muted);cursor:pointer;font-weight:600}
+  .tabs button.on{background:var(--accent);color:#04222e;border-color:var(--accent)}
+  canvas{width:100%;aspect-ratio:1;background:#0d1628;border-radius:12px;border:1px solid var(--line)}
+  .card{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;background:#0d1628}
+  .card h3{margin:0 0 6px;font-size:15px}
+  .meta{color:var(--muted);font-size:13px;line-height:1.55}
+  .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;margin-right:6px}
+  .High{background:#123b2c;color:var(--good)}.Medium{background:#3a2f10;color:var(--warn)}.Low,.Verylow{background:#3d1620;color:var(--hot)}
+  .score{font-size:30px;font-weight:800;color:var(--accent)}
+  .anti{border-left:3px solid var(--accent);padding-left:10px;margin-top:8px;font-size:13px;color:var(--text)}
+  footer{padding:16px 28px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Tendency <span>Proof</span></h1><div class="sub">VALORANT scouting where every tendency carries its evidence — sample size, confidence, predictability.</div></div>
+  <div class="sub" id="coverage">Loading GRID aggregates…</div>
+</header>
+<main>
+  <section class="panel">
+    <div class="tabs">
+      <button id="tabAbility" class="on">Utility</button>
+      <button id="tabOperator">Operator</button>
+    </div>
+    <label>Team</label><select id="team"></select>
+    <label>Map</label><select id="map"></select>
+    <label>Side</label><select id="side"><option>defender</option><option>attacker</option></select>
+    <label id="agentLabel">Agent / ability</label><select id="detail"></select>
+    <p class="meta" style="margin-top:16px">Heatmap = where casts (or Operator setups) actually happened, aggregated from official GRID series feeds. Brighter = more frequent zone. No raw match data ships with this tool — only counts.</p>
+  </section>
+  <section class="panel">
+    <canvas id="heat" width="720" height="720"></canvas>
+    <p class="meta" id="heatNote"></p>
+  </section>
+  <section class="panel">
+    <h2 style="margin-top:0;font-size:17px">Evidence card</h2>
+    <div id="card"></div>
+    <h2 style="font-size:17px">Most readable tendencies</h2>
+    <div id="top"></div>
+  </section>
+</main>
+<footer>Built for Cloud9 x JetBrains Sky's The Limit 2026, Category 1 (VAL/GC). Data: official GRID starter dataset, aggregates only. Weak samples are labelled weak — no evidence, no claim.</footer>
+<script type="module">
+import { abilityInsight, operatorInsight, antiStrat } from './insights.mjs';
+const $ = id => document.getElementById(id);
+const data = await (await fetch('./aggregates.json')).json();
+$('coverage').textContent = `${data.seriesProcessed} series · ${data.abilityEvents.toLocaleString()} ability casts aggregated`;
+let mode = 'ability';
+const rows = () => mode === 'ability' ? data.ability : data.operator;
+const uniq = (arr) => [...new Set(arr)].sort();
+function fill(sel, values, keep) {
+  const cur = keep ? sel.value : null;
+  sel.innerHTML = values.map(v => `<option>${v}</option>`).join('');
+  if (cur && values.includes(cur)) sel.value = cur;
+}
+function refreshFilters() {
+  fill($('team'), uniq(rows().map(r => r.team)), true);
+  if (!$('team').value) $('team').value = rows().some(r => r.team === 'Cloud9') ? 'Cloud9' : $('team').options[0]?.value;
+  fill($('map'), uniq(rows().filter(r => r.team === $('team').value).map(r => r.map)), true);
+  const detailRows = rows().filter(r => r.team === $('team').value && r.map === $('map').value && r.side === $('side').value);
+  fill($('detail'), uniq(detailRows.map(r => mode === 'ability' ? `${r.agent} — ${r.ability}` : `${r.player} — ${r.agent}`)), true);
+  render();
+}
+function currentRow() {
+  return rows().find(r => r.team === $('team').value && r.map === $('map').value && r.side === $('side').value &&
+    (mode === 'ability' ? `${r.agent} — ${r.ability}` : `${r.player} — ${r.agent}`) === $('detail').value);
+}
+function drawHeat(cells) {
+  const ctx = $('heat').getContext('2d'), G = data.grid, s = 720 / G;
+  ctx.clearRect(0, 0, 720, 720);
+  ctx.strokeStyle = '#1b2947';
+  for (let i = 0; i <= G; i++) { ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, 720); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(720, i * s); ctx.stroke(); }
+  const max = Math.max(1, ...Object.values(cells));
+  for (const [cell, count] of Object.entries(cells)) {
+    const cx = cell % G, cy = Math.floor(cell / G), t = count / max;
+    ctx.fillStyle = `rgba(255,70,85,${0.12 + 0.88 * t})`;
+    ctx.fillRect(cx * s + 1, 720 - (cy + 1) * s + 1, s - 2, s - 2);
+    if (t > 0.45) { ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Inter,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(count, cx * s + s / 2, 720 - cy * s - s / 2 + 4); }
+  }
+}
+function insightOf(row) {
+  const denom = data.denominators[`${row.team}|${row.map}|${row.side}`] ?? 0;
+  return mode === 'ability' ? abilityInsight(row, denom) : operatorInsight(row, denom);
+}
+function cardHtml(i) {
+  return `<div class="card"><span class="badge ${i.confidence.replace(' ', '')}">${i.confidence} confidence</span>
+  <span class="badge" style="background:#10283d;color:var(--accent)">${i.denominatorRounds} rounds observed</span>
+  <h3 style="margin-top:10px">${i.headline}</h3>
+  <div class="meta">Predictability score</div><div class="score">${i.predictability}<span style="font-size:14px;color:var(--muted)">/100</span></div>
+  <div class="anti"><strong>Anti-strat:</strong> ${antiStrat(i)}</div></div>`;
+}
+function render() {
+  const row = currentRow();
+  if (!row) { $('card').innerHTML = '<p class="meta">No tendency meets the evidence threshold for this filter. That is an answer too: not enough rounds to claim a pattern.</p>'; drawHeat({}); $('heatNote').textContent = ''; }
+  else {
+    const i = insightOf(row);
+    drawHeat(row.cells);
+    $('heatNote').textContent = `${row.team} · ${row.map} · ${row.side} · ${mode === 'ability' ? row.agent + ' ' + row.ability + ' cast positions' : row.player + ' Operator setup positions at round start'}. Numbers = count in hottest zones.`;
+    $('card').innerHTML = cardHtml(i);
+  }
+  const top = rows().filter(r => r.team === $('team').value)
+    .map(r => insightOf(r)).filter(i => i.denominatorRounds >= 30)
+    .sort((a, b) => b.predictability - a.predictability).slice(0, 3);
+  $('top').innerHTML = top.length ? top.map(cardHtml).join('') : '<p class="meta">No high-evidence tendencies for this team yet.</p>';
+}
+$('tabAbility').onclick = () => { mode = 'ability'; $('tabAbility').classList.add('on'); $('tabOperator').classList.remove('on'); $('agentLabel').textContent = 'Agent / ability'; refreshFilters(); };
+$('tabOperator').onclick = () => { mode = 'operator'; $('tabOperator').classList.add('on'); $('tabAbility').classList.remove('on'); $('agentLabel').textContent = 'Player / agent'; refreshFilters(); };
+for (const id of ['team', 'map', 'side', 'detail']) $(id).onchange = refreshFilters;
+refreshFilters();
+</script>
+</body>
+</html>

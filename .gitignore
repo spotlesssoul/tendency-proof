@@ -1,0 +1,4 @@
+node_modules/
+*.zst
+*.jsonl
+stl-hackathon-2026-grid-starter/
