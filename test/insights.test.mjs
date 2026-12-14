@@ -21,6 +21,12 @@ test('predictability needs both pattern and evidence', () => {
   assert.ok(strong <= 100 && weakEvidence >= 0);
 });
 
+// Suggested by Junie CLI session on 2026-12-15 (developer laptop).
+test('predictability increases with concentration', () => {
+  assert.equal(predictability({ 1: 8 }, 8, 60), 100);
+  assert.equal(predictability({ 1: 4, 2: 4 }, 8, 60), 50);
+});
+
 test('ability insight headline carries evidence', () => {
   const i = abilityInsight({ team: 'Cloud9', map: 'haven', side: 'defender', agent: 'killjoy', ability: 'alarmbot', casts: 50, roundsWithCast: 42, cells: { 10: 30, 11: 20 } }, 70);
   assert.match(i.headline, /42\/70 rounds \(60%\)/);
@@ -36,4 +42,43 @@ test('operator insight reports early kill share', () => {
 test('anti-strat refuses to over-commit on weak pattern', () => {
   assert.match(antiStrat({ predictability: 10 }), /do not over-commit/);
   assert.match(antiStrat({ predictability: 60 }), /Highly readable/);
+});
+
+// Regression tests for the five findings from the Junie CLI review
+// on 2026-12-15.
+test('weak samples cannot trigger strong advice', () => {
+  const i = abilityInsight({ team: 'Cloud9', map: 'haven', side: 'defender', agent: 'killjoy', ability: 'alarmbot', casts: 5, roundsWithCast: 5, cells: { 10: 5 } }, 5);
+  assert.equal(i.confidence, 'Very low');
+  assert.ok(i.predictability <= 24);
+  assert.doesNotMatch(antiStrat(i), /Highly readable/);
+  assert.match(antiStrat(i), /sample too small/);
+});
+
+test('spatial confidence is weighted by observations, not team rounds', () => {
+  const i = abilityInsight({ team: 'Cloud9', map: 'haven', side: 'defender', agent: 'killjoy', ability: 'alarmbot', casts: 8, roundsWithCast: 1, cells: { 10: 8 } }, 60);
+  assert.equal(i.confidence, 'High');
+  assert.equal(i.spatialConfidence, 'Very low');
+  assert.ok(i.predictability <= 24);
+});
+
+test('missing positions read as unknown, not as no pattern', () => {
+  const i = operatorInsight({ team: 'Sentinels', map: 'ascent', side: 'defender', player: 'zekken', agent: 'jett', roundsWithOperator: 30, cells: {}, kills: 5, timing: [2, 1, 1, 1] }, 60);
+  assert.equal(i.predictability, null);
+  assert.match(i.headline, /spatial pattern unknown/);
+  assert.match(antiStrat(i), /Spatial pattern unknown/);
+});
+
+test('kill-timing claims carry their own sample size', () => {
+  const i = operatorInsight({ team: 'Sentinels', map: 'ascent', side: 'defender', player: 'zekken', agent: 'jett', roundsWithOperator: 30, cells: { 5: 20 }, kills: 1, timing: [1, 0, 0, 0] }, 60);
+  assert.equal(i.earlyKillPct, 100);
+  assert.equal(i.timingSample, 1);
+  assert.equal(i.timingConfidence, 'Very low');
+  assert.match(i.headline, /100% of 1 Operator kills/);
+});
+
+test('missing denominator renders unavailable, never n/0', () => {
+  const i = abilityInsight({ team: 'Cloud9', map: 'haven', side: 'defender', agent: 'killjoy', ability: 'alarmbot', casts: 10, roundsWithCast: 7, cells: { 10: 10 } }, undefined);
+  assert.equal(i.pctRounds, null);
+  assert.doesNotMatch(i.headline, /\/0/);
+  assert.match(i.headline, /denominator unavailable/);
 });
