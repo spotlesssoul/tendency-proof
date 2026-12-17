@@ -82,3 +82,13 @@ test('missing denominator renders unavailable, never n/0', () => {
   assert.doesNotMatch(i.headline, /\/0/);
   assert.match(i.headline, /denominator unavailable/);
 });
+
+// Buy-phase casts can exceed the freezetime denominator (real case:
+// Cloud9 Astra stars on Abyss, 22 cast-rounds vs 21 rounds observed).
+// The headline must never render an impossible percentage above 100.
+test('cast-rounds above denominator render honestly, never over 100%', () => {
+  const i = abilityInsight({ team: 'Cloud9', map: 'abyss', side: 'defender', agent: 'astra', ability: 'stars', casts: 75, roundsWithCast: 22, cells: { 10: 16, 11: 9 } }, 21);
+  assert.doesNotMatch(i.headline, /105%|22\/21/);
+  assert.match(i.headline, /22 recorded rounds \(denominator: 21 rounds observed/);
+  assert.equal(i.pctRounds, 100);
+});

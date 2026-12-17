@@ -71,12 +71,26 @@ function fill(sel, values, keep) {
   sel.innerHTML = values.map(v => `<option>${v}</option>`).join('');
   if (cur && values.includes(cur)) sel.value = cur;
 }
+// Landing view opens on the strongest evidence-backed Cloud9 insight in the
+// dataset (Viper Toxic Screen, Lotus defense: 70 of 71 casts in one zone,
+// 71/134 rounds, predictability 99) so the first screen is a real finding,
+// not an arbitrary alphabetical filter. Every filter stays changeable.
+let firstLoad = true;
 function refreshFilters() {
   fill($('team'), uniq(rows().map(r => r.team)), true);
-  if (!$('team').value) $('team').value = rows().some(r => r.team === 'Cloud9') ? 'Cloud9' : $('team').options[0]?.value;
+  // A filled <select> defaults to its first option, so set the landing team
+  // explicitly instead of testing for an empty value that never occurs.
+  if (firstLoad && rows().some(r => r.team === 'Cloud9')) $('team').value = 'Cloud9';
+  else if (!$('team').value) $('team').value = $('team').options[0]?.value;
   fill($('map'), uniq(rows().filter(r => r.team === $('team').value).map(r => r.map)), true);
+  if (firstLoad && mode === 'ability' && $('team').value === 'Cloud9') {
+    if ([...$('map').options].some(o => o.value === 'lotus')) $('map').value = 'lotus';
+    $('side').value = 'defender';
+  }
   const detailRows = rows().filter(r => r.team === $('team').value && r.map === $('map').value && r.side === $('side').value);
   fill($('detail'), uniq(detailRows.map(r => mode === 'ability' ? `${r.agent} — ${r.ability}` : `${r.player} — ${r.agent}`)), true);
+  if (firstLoad && mode === 'ability' && [...$('detail').options].some(o => o.value === 'viper — toxic-screen')) $('detail').value = 'viper — toxic-screen';
+  firstLoad = false;
   render();
 }
 function currentRow() {
@@ -94,6 +108,7 @@ function drawHeat(cells) {
     ctx.fillStyle = `rgba(255,70,85,${0.12 + 0.88 * t})`;
     ctx.fillRect(cx * s + 1, 720 - (cy + 1) * s + 1, s - 2, s - 2);
     if (t > 0.45) { ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Inter,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(count, cx * s + s / 2, 720 - cy * s - s / 2 + 4); }
+    if (count === max) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.strokeRect(cx * s + 1.5, 720 - (cy + 1) * s + 1.5, s - 3, s - 3); }
   }
 }
 function insightOf(row) {
